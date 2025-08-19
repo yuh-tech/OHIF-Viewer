@@ -1,0 +1,183 @@
+import { id } from './id';
+
+const ohif = {
+  layout: '@ohif/extension-default.layoutTemplateModule.viewerLayout',
+  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.stack',
+  hangingProtocol: '@ohif/extension-default.hangingProtocolModule.default',
+  leftPanel: '@ohif/extension-default.panelModule.seriesList',
+  rightPanel: '@ohif/extension-cornerstone.panelModule.panelMeasurement',
+};
+
+const cornerstone = {
+  viewport: '@ohif/extension-cornerstone.viewportModule.cornerstone',
+};
+/**
+ * Just two dependencies to be able to render a viewport with panels in order
+ * to make sure that the mode is working.
+ */
+const extensionDependencies = {
+  '@ohif/extension-default': '^3.0.0',
+  '@ohif/extension-cornerstone': '^3.0.0',
+  'myTestingExtension': '^0.0.1',
+};
+
+function modeFactory({ modeConfiguration }) {
+  return {
+    /**
+     * Mode ID, which should be unique among modes used by the viewer. This ID
+     * is used to identify the mode in the viewer's state.
+     */
+    id,
+    routeName: 'mpr3d',
+    /**
+     * Mode name, which is displayed in the viewer's UI in the workList, for the
+     * user to select the mode.
+     */
+    displayName: 'Template Mode',
+    /**
+     * Runs when the Mode Route is mounted to the DOM. Usually used to initialize
+     * Services and other resources.
+     */
+    onModeEnter: ({ servicesManager, extensionManager, commandsManager }: any) => {
+      const services = (servicesManager as any)?.services;
+      if (!services) {
+        return;
+      }
+      const { measurementService, toolbarService, toolGroupService } = services as any;
+      measurementService.clearMeasurements();
+
+      const utilityModule = (extensionManager as any).getModuleEntry(
+        '@ohif/extension-cornerstone.utilityModule.tools'
+      );
+      const { toolNames, Enums } = (utilityModule && (utilityModule as any).exports) || ({} as any);
+
+      // ToolGroup for MPR (orthographic)
+      toolGroupService.createToolGroupAndAddTools('mpr', {
+        active: [
+          { toolName: toolNames.WindowLevel, bindings: [{ mouseButton: Enums.MouseBindings.Primary }] },
+          { toolName: toolNames.Pan,        bindings: [{ mouseButton: Enums.MouseBindings.Auxiliary }] },
+          { toolName: toolNames.Zoom,       bindings: [{ mouseButton: Enums.MouseBindings.Secondary }, { numTouchPoints: 2 }] },
+          { toolName: toolNames.StackScroll,bindings: [{ mouseButton: Enums.MouseBindings.Wheel }] },
+        ],
+        passive: [
+          { toolName: toolNames.Length },
+          { toolName: toolNames.Bidirectional },
+        ],
+      });
+
+      // ToolGroup for 3D volume rendering
+      toolGroupService.createToolGroupAndAddTools('vr3d', {
+        active: [
+          { toolName: toolNames.TrackballRotate, bindings: [{ mouseButton: Enums.MouseBindings.Primary }] },
+          { toolName: toolNames.Pan,             bindings: [{ mouseButton: Enums.MouseBindings.Auxiliary }] },
+          { toolName: toolNames.Zoom,            bindings: [{ mouseButton: Enums.MouseBindings.Secondary }, { numTouchPoints: 2 }] },
+        ],
+        passive: [],
+      });
+
+      toolbarService.updateSection('primary', [
+        'MeasurementTools',
+        'Length',
+        'Zoom',
+        'WindowLevel',
+        'Pan',
+        'StackScroll',
+        'Layout',
+        'MoreTools',
+      ]);
+
+      toolbarService.updateSection('MeasurementTools', [
+        'Length',
+        'Bidirectional',
+      ]);
+
+      toolbarService.updateSection('MoreTools', [
+        'Reset',
+        'Capture',
+        'ReferenceLines',
+        'Invert',
+        'CalibrationLine',
+      ]);
+    },
+    onModeExit: ({ servicesManager }: any) => {
+      const services = (servicesManager as any)?.services;
+      if (!services) {
+        return;
+      }
+      const {
+        toolGroupService,
+        syncGroupService,
+        segmentationService,
+        cornerstoneViewportService,
+        uiDialogService,
+        uiModalService,
+      } = services as any;
+
+      uiDialogService.hideAll();
+      uiModalService.hide();
+      toolGroupService.destroy();
+      syncGroupService.destroy();
+      segmentationService.destroy();
+      cornerstoneViewportService.destroy();
+    },
+    /** */
+    validationTags: {
+      study: [],
+      series: [],
+    },
+    /**
+     * A boolean return value that indicates whether the mode is valid for the
+     * modalities of the selected studies. For instance a PET/CT mode should be
+     */
+    isValidMode: ({ modalities }) => {
+      return { valid: true };
+    },
+    /**
+     * Mode Routes are used to define the mode's behavior. A list of Mode Route
+     * that includes the mode's path and the layout to be used. The layout will
+     * include the components that are used in the layout. For instance, if the
+     * default layoutTemplate is used (id: '@ohif/extension-default.layoutTemplateModule.viewerLayout')
+     * it will include the leftPanels, rightPanels, and viewports. However, if
+     * you define another layoutTemplate that includes a Footer for instance,
+     * you should provide the Footer component here too. Note: We use Strings
+     * to reference the component's ID as they are registered in the internal
+     * ExtensionManager. The template for the string is:
+     * `${extensionId}.{moduleType}.${componentId}`.
+     */
+    routes: [
+      {
+        path: 'viewer',
+        layoutTemplate: ({ location, servicesManager }) => {
+          return {
+            id: ohif.layout,
+            props: {
+              leftPanels: [ohif.leftPanel],
+              rightPanels: [ohif.rightPanel],
+              viewports: [
+                { namespace: cornerstone.viewport, displaySetsToDisplay: [ohif.sopClassHandler], viewportOptions: { viewportType: 'volume', orientation: 'axial', toolGroupId: 'mpr' } },
+                { namespace: cornerstone.viewport, displaySetsToDisplay: [ohif.sopClassHandler], viewportOptions: { viewportType: 'volume', orientation: 'sagittal', toolGroupId: 'mpr' } },
+                { namespace: cornerstone.viewport, displaySetsToDisplay: [ohif.sopClassHandler], viewportOptions: { viewportType: 'volume', orientation: 'coronal', toolGroupId: 'mpr' } },
+                { namespace: cornerstone.viewport, displaySetsToDisplay: [ohif.sopClassHandler], viewportOptions: { viewportType: 'volume3d', toolGroupId: 'vr3d', displayPreset: { CT: 'CT-Bone', default: 'CT-Bone' } } },
+              ],
+            },
+          };
+        },
+      },
+    ],
+    /** List of extensions that are used by the mode */
+    extensions: extensionDependencies,
+    /** HangingProtocol used by the mode */
+    // hangingProtocol: [''],
+    /** SopClassHandlers used by the mode */
+    sopClassHandlers: [ohif.sopClassHandler],
+    /** hotkeys for mode */
+  };
+}
+
+const mode = {
+  id,
+  modeFactory,
+  extensionDependencies,
+};
+
+export default mode;
